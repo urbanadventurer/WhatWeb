@@ -9,14 +9,54 @@ name "Parked-Domain"
 authors [
   "Brendan Coles <bcoles@gmail.com>", # 2010-08-14
   # v0.2 # 2011-03-06 # Added matches for multiple hosts. 
+  "Matthias Tosch <service@emailsherlock.com>", # v0.3 # 2026-12-10 # Added current parking networks, marketplaces and registrar landers.
 ]
-version "0.2"
-description "This plugin recognises web pages for common web hosts who allow domain parking."
+version "0.3"
+description "This plugin recognises parked domains: web hosts who allow domain parking, parking networks, domain marketplaces and registrar placeholder pages."
 
 
 
 # Matches #
 matches [
+
+# Sedo
+{ :string=>'Sedo', :search=>"headers[server]", :regexp=>/^Parking\//i },
+{ :string=>'Sedo', :search=>"headers[location]", :regexp=>/sedo(?:parking)?\.com\/search\//i },
+{ :string=>'Sedo', :regexp=>/img\.sedoparking\.com\// },
+{ :string=>'Sedo', :regexp=>/sedoparking\.com\/frmpark\// },
+
+# Bodis
+{ :string=>'Bodis', :regexp=>/parking\.bodiscdn\.com/ },
+
+# ParkingCrew / Team Internet
+{ :string=>'ParkingCrew', :regexp=>/<script[^>]+src=["'][^"']*(?:c|js)\.parkingcrew\.net\// },
+{ :string=>'ParkingCrew', :regexp=>/<script[^>]+src=["'][^"']*i\.cdnpark\.com\// },
+
+# Above.com
+{ :string=>'Above.com', :regexp=>/<script[^>]+src=["']https?:\/\/assets\.abovedomains\.com\// },
+
+# Dan.com
+{ :string=>'Dan.com', :regexp=>/<script[^>]+src=["'][^"']*cdn[0-3]\.dan\.com\// },
+
+# Afternic
+{ :string=>'Afternic', :search=>"headers[location]", :regexp=>/afternic\.com\/forsale\//i },
+
+# HugeDomains / BuyDomains
+{ :string=>'HugeDomains', :search=>"headers[location]", :regexp=>/hugedomains\.com\/domain_profile\.cfm\?d=/i },
+{ :string=>'BuyDomains', :search=>"headers[location]", :regexp=>/buydomains\.com\/lander\//i },
+
+# GoDaddy (current lander)
+{ :string=>'GoDaddy.com', :regexp=>/img1\.wsimg\.com\/parking-lander\// },
+{ :string=>'GoDaddy.com', :regexp=>/window\.LANDER_SYSTEM\s*=\s*["']PW["']/ },
+
+# Lander stub
+# The whole response is a script that sends the browser to /lander. It does
+# not name the network: in a sample from December 2026 it was served for
+# domains parked with GoDaddy, Afternic, Dan.com, Bodis and Above.com.
+{ :string=>'Lander redirect', :regexp=>/\A\s*<!DOCTYPE html><html><head><script>window\.onload=function\(\)\{window\.location\.href="\/lander"\}<\/script><\/head><\/html>\s*\z/ },
+
+# Namecheap
+{ :string=>'Namecheap', :regexp=>/<script[^>]+src=["'][^"']*lander\.parity\.domains\// },
 
 # GoDaddy.com
 { :text=>'<img src="http://images-pw.secureserver.net/images/log_gd_3.gif" usemap="#lmap" border="0" alt="This web page is parked FREE, courtesy of GoDaddy.com" ></a></div>', :string=>'GoDaddy.com' },
