@@ -19,6 +19,34 @@ class ExtendedHTTP < Net::HTTP #:nodoc:
   
   SSL_ATTRIBUTES = [ :verify_mode ]
 
+  def apply_client_cert!(ssl_context)
+    if defined?($CLIENT_CERT) && $CLIENT_CERT
+      ssl_context.cert = $CLIENT_CERT
+      ssl_context.key  = $CLIENT_KEY
+      if defined?($CLIENT_CERT_CHAIN) && $CLIENT_CERT_CHAIN && !$CLIENT_CERT_CHAIN.empty?
+        ssl_context.extra_chain_cert = $CLIENT_CERT_CHAIN
+      end
+      return
+    end
+
+    return unless defined?($CLIENT_CERT_FILE) && $CLIENT_CERT_FILE
+
+    ssl_context.cert = OpenSSL::X509::Certificate.new(File.read($CLIENT_CERT_FILE))
+    ssl_context.key  = OpenSSL::PKey.read(File.read($CLIENT_KEY_FILE), $CLIENT_KEY_PASS)
+  rescue StandardError => e
+    warn "ERROR loading client certificate/key: #{e.message}"
+    raise
+  end
+
+  def apply_legacy_ssl!(ssl_context)
+    if defined?(OpenSSL::SSL::OP_LEGACY_SERVER_CONNECT)
+      ssl_context.options |= OpenSSL::SSL::OP_LEGACY_SERVER_CONNECT
+    end
+    if defined?(OpenSSL::SSL::OP_ALLOW_UNSAFE_LEGACY_RENEGOTIATION)
+      ssl_context.options |= OpenSSL::SSL::OP_ALLOW_UNSAFE_LEGACY_RENEGOTIATION
+    end
+  end
+
   # Creates a new Net::HTTP object for the specified server address,
   # without opening the TCP connection or initializing the HTTP session.
   # The +address+ should be a DNS hostname or IP address.
@@ -70,7 +98,7 @@ class ExtendedHTTP < Net::HTTP #:nodoc:
       conn_address = proxy_address
       conn_port    = proxy_port
     else
-      conn_address = address
+      conn_address = (respond_to?(:ipaddr) && ipaddr) || address
       conn_port    = port
     end
 
@@ -90,8 +118,13 @@ class ExtendedHTTP < Net::HTTP #:nodoc:
       @socket.debug_output = @debug_output
 
       # Send CONNECT request through plain socket
-      buf = "CONNECT #{@address}:#{@port} HTTP/#{HTTPVersion}\r\n"
-      buf << "Host: #{@address}:#{@port}\r\n"
+      # Wrap IPv6 literals so CONNECT [::1]:443 is valid (upstream #94)
+      connect_host = @address.to_s
+      if connect_host.include?(':') && !connect_host.start_with?('[')
+        connect_host = "[#{connect_host}]"
+      end
+      buf = "CONNECT #{connect_host}:#{@port} HTTP/#{HTTPVersion}\r\n"
+      buf << "Host: #{connect_host}:#{@port}\r\n"
 
       if proxy_user
         credential = ["#{proxy_user}:#{proxy_pass}"].pack('m')
@@ -110,6 +143,8 @@ class ExtendedHTTP < Net::HTTP #:nodoc:
       # Now establish SSL over the tunneled connection
       @ssl_context = OpenSSL::SSL::SSLContext.new
       @ssl_context.verify_mode = OpenSSL::SSL::VERIFY_NONE
+      apply_client_cert!(@ssl_context)
+      apply_legacy_ssl!(@ssl_context)
       
       # Configure SSL context for maximum compatibility with ALL protocols
       begin
@@ -167,6 +202,8 @@ class ExtendedHTTP < Net::HTTP #:nodoc:
       # Direct SSL connection (no proxy)
       @ssl_context = OpenSSL::SSL::SSLContext.new
       @ssl_context.verify_mode = OpenSSL::SSL::VERIFY_NONE
+      apply_client_cert!(@ssl_context)
+      apply_legacy_ssl!(@ssl_context)
       
       # Configure SSL context for maximum compatibility with ALL protocols
       begin

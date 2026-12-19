@@ -28,8 +28,9 @@ def open_target(url)
 end
 
 def decode_html_entities(s)
-  html_entities = { '&quot;' => '"', '&apos;' => "'", '&amp;' => '&', '&lt;' => '<', '&gt;' => '>' }
-  s.gsub( /#{html_entities.keys.join("|")}/, html_entities)
+  return s if s.nil?
+
+  CGI.unescapeHTML(s.to_s)
 end
 
 ### matching
@@ -249,7 +250,12 @@ class Target
         if section =~ /^set-cookie$/i
           @cookies << pageheaders[k].scan(/:[\s]*(.+)$/).flatten.first
         else
-          @headers[section] = pageheaders[k].scan(/:[\s]*(.+)$/).flatten.first
+          value = pageheaders[k].scan(/:[\s]*(.+)$/).flatten.first
+          if @headers.key?(section)
+            @headers[section] = "#{@headers[section]}, #{value}"
+          else
+            @headers[section] = value
+          end
         end
       end
       @headers['set-cookie'] = @cookies.join("\n") unless @cookies.nil? || @cookies.empty?
@@ -262,40 +268,60 @@ class Target
     raise err
   end
 
+  def request_headers
+    headers = ($CUSTOM_HEADERS || {}).dup
+    return headers unless defined?($COOKIE_JAR) && $COOKIE_JAR && (!defined?($NO_COOKIES) || !$NO_COOKIES)
+
+    jar_cookies = $COOKIE_JAR.cookies_for_request(@uri.to_s)
+    return headers if jar_cookies.nil? || jar_cookies.empty?
+
+    existing = headers['Cookie']
+    headers['Cookie'] = if existing && !existing.empty?
+                          "#{existing}; #{jar_cookies}"
+                        else
+                          jar_cookies
+                        end
+    headers
+  end
+
+  def peer_hostname
+    (@uri.respond_to?(:hostname) ? @uri.hostname : @uri.host).to_s.sub(/\A\[(.*)\]\z/, '\1')
+  end
+
+  def resolve_ip(host)
+    host = host.to_s.sub(/\A\[(.*)\]\z/, '\1')
+    ip = begin
+      IPAddr.new(host)
+    rescue StandardError
+      nil
+    end
+    return ip.to_s if ip
+
+    Timeout.timeout($HTTP_OPEN_TIMEOUT, defined?(Net::OpenTimeout) ? Net::OpenTimeout : Timeout::Error) do
+      Resolv.getaddress(host)
+    end
+  end
+
   def open_url(options)
     begin
-      # Skip DNS resolution for .onion domains
-      if @uri.host.end_with?('.onion')
-        # For .onion domains, we'll use the hostname directly
-        @ip = @uri.host
+      # Skip DNS for .onion (and when a proxy will resolve the name)
+      if peer_hostname.end_with?('.onion') || $USE_PROXY == true
+        @ip = peer_hostname
       else
-        @ip = Resolv.getaddress(@uri.host)
+        @ip = resolve_ip(peer_hostname)
       end
     rescue StandardError => err
       raise err
     end
 
-    # Merge cookies from jar with user-provided cookies
-    if defined?($COOKIE_JAR) && $COOKIE_JAR && (!defined?($NO_COOKIES) || !$NO_COOKIES)
-      jar_cookies = $COOKIE_JAR.cookies_for_request(@uri.to_s)
-      
-      if jar_cookies
-        existing_cookies = $CUSTOM_HEADERS['Cookie']
-        
-        if existing_cookies && !existing_cookies.empty?
-          # Combine: user cookies take precedence
-          $CUSTOM_HEADERS['Cookie'] = "#{existing_cookies}; #{jar_cookies}"
-        else
-          $CUSTOM_HEADERS['Cookie'] = jar_cookies
-        end
-      end
-    end
-
     begin
       if $USE_PROXY == true
-        http = ExtendedHTTP::Proxy($PROXY_HOST, $PROXY_PORT, $PROXY_USER, $PROXY_PASS).new(@uri.host, @uri.port)
+        http = ExtendedHTTP::Proxy($PROXY_HOST, $PROXY_PORT, $PROXY_USER, $PROXY_PASS).new(peer_hostname, @uri.port)
       else
-        http = ExtendedHTTP.new(@uri.host, @uri.port)
+        http = ExtendedHTTP.new(peer_hostname, @uri.port)
+        if @ip && @ip != peer_hostname && http.respond_to?(:ipaddr=)
+          http.ipaddr = @ip
+        end
       end
 
       # set timeouts
@@ -311,47 +337,46 @@ class Target
       end
 
       getthis = @uri.path + (@uri.query.nil? ? '' : '?' + @uri.query)
+      headers = request_headers
       req = nil
 
       if options[:method] == 'GET'
-        req = ExtendedHTTP::Get.new(getthis, $CUSTOM_HEADERS)
+        req = ExtendedHTTP::Get.new(getthis, headers)
       end
       if options[:method] == 'HEAD'
-        req = ExtendedHTTP::Head.new(getthis, $CUSTOM_HEADERS)
+        req = ExtendedHTTP::Head.new(getthis, headers)
       end
       if options[:method] == 'POST'
-        req = ExtendedHTTP::Post.new(getthis, $CUSTOM_HEADERS)
+        req = ExtendedHTTP::Post.new(getthis, headers)
         req.set_form_data(options[:data])
       end
 
       req.basic_auth $BASIC_AUTH_USER, $BASIC_AUTH_PASS if $BASIC_AUTH_USER
 
-      # Log HTTP request details for debug mode
-      request_details = []
-      request_details << "\n" + "=" * 60
-      request_details << "HTTP REQUEST"
-      request_details << "=" * 60
-      request_details << "#{options[:method]} #{getthis} HTTP/1.1"
-      request_details << "Host: #{@uri.host}#{@uri.port != (@uri.scheme == 'https' ? 443 : 80) ? ":#{@uri.port}" : ''}"
-      
-      # Show custom headers
-      $CUSTOM_HEADERS.each do |key, value|
-        request_details << "#{key}: #{value}"
+      if $verbose && $verbose > 2
+        request_details = []
+        request_details << "\n" + "=" * 60
+        request_details << "HTTP REQUEST"
+        request_details << "=" * 60
+        request_details << "#{options[:method]} #{getthis} HTTP/1.1"
+        request_details << "Host: #{@uri.host}#{@uri.port != (@uri.scheme == 'https' ? 443 : 80) ? ":#{@uri.port}" : ''}"
+
+        headers.each do |key, value|
+          request_details << "#{key}: #{value}"
+        end
+
+        if $BASIC_AUTH_USER
+          request_details << "Authorization: Basic [REDACTED]"
+        end
+
+        if options[:method] == 'POST' && options[:data]
+          request_details << "\n[POST Data]"
+          request_details << options[:data].inspect
+        end
+        request_details << "=" * 60
+
+        debug(request_details.join("\n"))
       end
-      
-      # Show basic auth header if present
-      if $BASIC_AUTH_USER
-        request_details << "Authorization: Basic [REDACTED]"
-      end
-      
-      # Show POST data if present
-      if options[:method] == 'POST' && options[:data]
-        request_details << "\n[POST Data]"
-        request_details << options[:data].inspect
-      end
-      request_details << "=" * 60
-      
-      debug(request_details.join("\n"))
 
       res = http.request(req)
       @raw_headers = http.raw.join("\n")
@@ -382,22 +407,22 @@ class Target
       end
 
       @status = res.code.to_i
-      
-      # Log HTTP response details for debug mode
-      response_details = []
-      response_details << "\nHTTP RESPONSE"
-      response_details << "=" * 60
-      response_details << "HTTP/1.1 #{@status} #{res.message}"
-      res.each_header do |key, value|
-        response_details << "#{key}: #{value}"
+
+      if $verbose && $verbose > 2
+        response_details = []
+        response_details << "\nHTTP RESPONSE"
+        response_details << "=" * 60
+        response_details << "HTTP/1.1 #{@status} #{res.message}"
+        res.each_header do |key, value|
+          response_details << "#{key}: #{value}"
+        end
+        response_details << "=" * 60
+        response_details << "Response body length: #{@body ? @body.length : 0} bytes"
+        response_details << "=" * 60 + "\n"
+
+        debug(response_details.join("\n"))
+        debug("#{@uri} [#{@status}]")
       end
-      response_details << "=" * 60
-      response_details << "Response body length: #{@body ? @body.length : 0} bytes"
-      response_details << "=" * 60 + "\n"
-      
-      debug(response_details.join("\n"))
-      
-      debug("#{@uri} [#{status}]")
 
     rescue StandardError => err
       raise err

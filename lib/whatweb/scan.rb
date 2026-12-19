@@ -33,7 +33,8 @@ module WhatWeb
 
       error('No targets selected') if @targets.empty?
 
-      @max_threads = max_threads.to_i || 25
+      @max_threads = max_threads.to_i
+      @max_threads = 25 if @max_threads < 1
       @target_queue = Queue.new # workers consume from this
     end
 
@@ -75,8 +76,10 @@ module WhatWeb
         # this might miss redirects from final targets
 
         # more defensive than comparing against max_threads
-        alive = workers.map { |worker| worker if worker.alive? }.compact.length
+        alive = workers.count(&:alive?)
         break if alive == @target_queue.num_waiting && @target_queue.empty?
+
+        sleep 0.05
       end
 
       # Shut down workers, logging, and plugins
@@ -173,6 +176,34 @@ module WhatWeb
       nil
     end
 
+    def ipv6_literal?(host)
+      IPAddr.new(host.to_s.sub(/\A\[(.*)\]\z/, '\1')).ipv6?
+    rescue StandardError
+      false
+    end
+
+    # Wrap an IPv6 host in brackets so Addressable/URI can parse it.
+    # 2001:db8::1/foo → [2001:db8::1]/foo
+    # 2001:db8::1:8080 is treated as IPv6:port when the prefix is a valid IPv6 address.
+    def bracket_ipv6_target(s)
+      return s if s.start_with?('[')
+
+      host, path = s.split('/', 2)
+      port = nil
+      unless ipv6_literal?(host)
+        if host =~ /\A(.+):(\d+)\z/ && ipv6_literal?(Regexp.last_match(1))
+          host = Regexp.last_match(1)
+          port = Regexp.last_match(2)
+        else
+          return s
+        end
+      end
+
+      wrapped = "[#{host}]"
+      wrapped += ":#{port}" if port
+      path ? "#{wrapped}/#{path}" : wrapped
+    end
+
     #
     # Make Target List
     #
@@ -191,13 +222,15 @@ module WhatWeb
       # parse input file
       # read each line as a url, skipping lines that begin with a #
       inputfile = opts[:input_file] || nil
-      if !inputfile.nil? && File.exist?(inputfile)
+      unless inputfile.nil?
+        raise "Input file not found: #{inputfile}" unless File.exist?(inputfile)
+        raise "Input file not readable: #{inputfile}" unless File.readable?(inputfile)
+
         debug("loading input file: #{inputfile}")
-        consecutive_errors = 0
-        total_lines = 0
-        
-        File.open(inputfile).readlines.each(&:strip!).reject { |line| line.start_with?('#') || line.eql?('') }.each do |line|
-          total_lines += 1
+        File.foreach(inputfile) do |line|
+          line = line.to_s.sub(/\A\uFEFF/, '').strip
+          next if line.empty? || line.start_with?('#')
+
           url_list << line
         end
       end
@@ -243,69 +276,53 @@ module WhatWeb
       inputfile_name = opts[:input_file] # Store for error messages
       
       # TODO: refactor this
-      url_list = url_list.map do |x|
+      parsed = []
+      url_list.each do |x|
         if File.exist?(x)
-          consecutive_errors = 0 # Reset counter on success
-          x
-        else
-          # use url pattern
-          x = opts[:url_pattern].gsub('%insert%', x) unless opts[:url_pattern].to_s.eql?('')
-          # add prefix & suffix
-          x = "#{opts[:url_prefix]}#{x}#{opts[:url_suffix]}"
+          consecutive_errors = 0
+          parsed << x
+          next
+        end
 
-          # need to move this into a URI parsing function
-          #
-          # check for URI prefix
-          if x !~ %r{^[a-z]+://}
-            # If target is a simple hostname with no scheme, create both HTTP and HTTPS targets
-            if x !~ %r{/} && x !~ %r{:} # No path separators or ports, likely just a hostname
-              # Store original for informational message
-              original_hostname = x.dup
-              # Add HTTPS version
-              https_version = "https://#{x}" 
-              push_to_urllist << https_version
-              # add HTTP prefix to current target
-              x.sub!(/^/, 'http://')
-              # Provide informational message to user
-              debug("Simple hostname detected: #{original_hostname}. Testing both HTTP and HTTPS.")
-            else
-              # For more complex paths, just use HTTP prefix as before
-              x.sub!(/^/, 'http://')
-            end
+        x = opts[:url_pattern].gsub('%insert%', x) unless opts[:url_pattern].to_s.eql?('')
+        x = "#{opts[:url_prefix]}#{x}#{opts[:url_suffix]}"
+
+        if x !~ %r{^[a-z]+://}
+          x = bracket_ipv6_target(x)
+
+          # Dual-scan HTTP+HTTPS only when there is no path and no explicit port.
+          has_port = x.match?(/\A\[[^\]]+\]:\d+\z/) || x.match?(/\A[^\[\/:]+:\d+\z/)
+
+          if x !~ %r{/} && !has_port
+            original_hostname = x.dup
+            push_to_urllist << "https://#{x}"
+            x.sub!(/^/, 'http://')
+            debug("Simple hostname detected: #{original_hostname}. Testing both HTTP and HTTPS.")
+          else
+            x.sub!(/^/, 'http://')
           end
+        end
 
-          # is it a valid domain?
-          begin
-            domain = Addressable::URI.parse(x)
-            # check validity
-            raise 'Unable to parse invalid target. No hostname.' if domain.host.empty?
+        begin
+          domain = Addressable::URI.parse(x)
+          raise 'Unable to parse invalid target. No hostname.' if domain.host.empty?
 
-            # convert IDN domain
-            x = domain.normalize.to_s if domain.host !~ %r{^[a-zA-Z0-9\.:/]*$}
-            
-            # Reset counter on successful parse
-            consecutive_errors = 0
-          rescue => e
-            # Count consecutive errors
-            consecutive_errors += 1
-            
-            # Abort after 10 consecutive parsing errors
-            if consecutive_errors >= 10
-              error("Aborting target processing after #{consecutive_errors} consecutive parsing errors.")
-              error("The input appears to contain invalid URLs or non-URL data.")
-              error("Please check your input and ensure it contains valid URLs.")
-              break
-            end
-            
-            # if it fails it's not valid
-            x = nil
-            # Print the error message
-            error("Unable to parse invalid target #{x}: #{e}")
+          x = domain.normalize.to_s if domain.host !~ %r{^[a-zA-Z0-9\.:/]*$}
+          consecutive_errors = 0
+          parsed << x
+        rescue => e
+          consecutive_errors += 1
+          error("Unable to parse invalid target #{x}: #{e}")
+
+          if consecutive_errors >= 10
+            error("Aborting target processing after #{consecutive_errors} consecutive parsing errors.")
+            error("The input appears to contain invalid URLs or non-URL data.")
+            error("Please check your input and ensure it contains valid URLs.")
+            break
           end
-          # return x
-          x
         end
       end
+      url_list = parsed
 
       url_list += push_to_urllist unless push_to_urllist.empty?
 

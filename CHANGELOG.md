@@ -1,3 +1,49 @@
+Unreleased (leebaird fork)
+
+Incorporated working open PRs from urbanadventurer/WhatWeb:
+
+## FEATURES
+* Client certificate (mTLS) support via --client-cert / --client-key / --client-key-pass (#436, @Brunine)
+* Bundler vendor/bundle gem detection, without requiring Bundler at runtime (#435, @tamersp25)
+
+## FIXES
+* make install PREFIX on macOS now defaults to /usr/local (#430, @jmechnich)
+* CHANGELOG meta-refresh example is now fenced Markdown (#413)
+* --input-file reports a missing file instead of "No targets selected" (#382)
+* Declare getoptlong for Ruby 3.4+ (#414)
+* make install skips test/development gems (#388)
+* Locate lib/ when /usr/bin/whatweb is a copy of the launcher (#428, #320)
+* Mix plugin names and file paths in -p (#42)
+* Decode HTML entities in Title output (#203)
+* --colour=auto only colours a TTY (#340)
+* XML logs keep UTF-8 instead of percent-encoding CJK (#317)
+* Enable OpenSSL legacy renegotiation for old TLS devices (#409)
+* Time-bound DNS lookups so NXDOMAIN cannot hang a scan (#315)
+* IPv6 literals in targets and HTTPS CONNECT (#94)
+* Join duplicate headers when reading local HTTP captures (#228)
+
+## NEW PLUGINS
+* Ubiquiti UniFi (#422, @johndekroon)
+* Proxmox Backup Server (#434, @pawal)
+* MeekoJS (#443, @diegootayza)
+* ShopFast (#440, @anurag12340)
+
+## PLUGIN UPDATES
+* QNAP-NAS newer UI redirect fingerprint (#424, @johndekroon)
+* SLAED-CMS 8 and Open SLAED detection (#441, Eduard Laas)
+* ShopFast runtime script matches regardless of attribute order, and a media.shopfa.st image alone is a low-certainty match
+* HikVision passive detection for newer models (#425, @johndekroon)
+* Synology-DiskStation DSM 7.x version detection (#426, @johndekroon)
+* TP-Link-Router TP-LINK HTTPD server header (#427, @johndekroon)
+* Proxmox-VE current UI / API fingerprints (#434, @pawal)
+
+Not incorporated:
+* #432 replace require_relative with require — would load from $LOAD_PATH/cwd instead of the script directory
+* Packaging-only: AUR (#429), Homebrew (#401), Windows exe (#433)
+* Features: SOCKS5 (#107, #397), WordPress plugin enum (#197), SSL cert dump (#284)
+* --url-pattern (#372) matches the documented %insert% template; not inverted
+
+
 Version 0.6.4 - April 3, 2026
 
 ## PERFORMANCE IMPROVEMENTS
@@ -447,7 +493,7 @@ Version 0.4.6 Released March 25th 2011
 * Changed $ANEMONE_SKIP_REGEX=Regexp.union line to be compatible with Ruby 1.8.6. Thanks to Michal Ambroz
 * Added plugin reporting support for  :model=>, :firmware=>, :module=>
 * Added --wait SECONDS between connections. Combine with -t 1 if preferred.
-* Added meta-refresh redirect support. eg. <meta http-equiv="refresh" content="0;url=../default/mail/index.html">. Only for non-spidering
+* Added meta-refresh redirect support. eg. `<meta http-equiv="refresh" content="0;url=../default/mail/index.html">`. Only for non-spidering
 * Added {:version=>/regexp/, :offset} to remove cargo cult programming. eg.
 {:version=>/<meta name="Generator" (content|CONTENT)="(ASPNUKE|ASP-Nuke) ([^->"]+)/, :offset=>2,  :name=>"meta generator tag" }
 * Replaced :probability with :certainty in my-plugins/plugin-template.rb.txt. Thanks Erik Inge Bolsø
