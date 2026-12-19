@@ -25,9 +25,13 @@ Incorporated working open PRs from urbanadventurer/WhatWeb:
 ## NEW PLUGINS
 * Ubiquiti UniFi (#422, @johndekroon)
 * Proxmox Backup Server (#434, @pawal)
+* MeekoJS (#443, @diegootayza)
+* ShopFast (#440, @anurag12340)
 
 ## PLUGIN UPDATES
 * QNAP-NAS newer UI redirect fingerprint (#424, @johndekroon)
+* SLAED-CMS 8 and Open SLAED detection (#441, Eduard Laas)
+* ShopFast runtime script matches regardless of attribute order, and a media.shopfa.st image alone is a low-certainty match
 * HikVision passive detection for newer models (#425, @johndekroon)
 * Synology-DiskStation DSM 7.x version detection (#426, @johndekroon)
 * TP-Link-Router TP-LINK HTTPD server header (#427, @johndekroon)
