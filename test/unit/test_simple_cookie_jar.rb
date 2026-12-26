@@ -111,6 +111,14 @@ class TestSimpleCookieJar < Minitest::Test
     assert_equal "session=abc123", @jar.cookies_for_request("https://example.com")
   end
 
+  def test_partitioned_and_priority_attributes_ignored
+    @jar.add_cookies("sid=1; Path=/; Secure; Partitioned", "https://a.example.com")
+    @jar.add_cookies("NID=2; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/; Priority=HIGH", "https://b.example.com")
+
+    assert_equal "sid=1", @jar.cookies_for_request("https://a.example.com")
+    assert_equal "NID=2", @jar.cookies_for_request("https://b.example.com")
+  end
+
   def test_thread_safety
     threads = 10.times.map do |i|
       Thread.new do

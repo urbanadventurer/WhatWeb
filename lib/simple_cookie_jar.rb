@@ -204,7 +204,7 @@ class SimpleCookieJar
         parts = header.split(';').map(&:strip)
         
         # Known cookie attributes that should be ignored
-        cookie_attributes = %w[path domain expires max-age secure httponly samesite]
+        cookie_attributes = %w[path domain expires max-age secure httponly samesite partitioned priority]
         
         # If the first part looks like a cookie and subsequent parts are attributes, 
         # treat as single cookie with attributes
