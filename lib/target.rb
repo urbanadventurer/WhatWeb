@@ -218,7 +218,6 @@ class Target
       # This is usually caused by HTTP status codes: 101, 102, 204, 205, 305
       @body = ''
     else
-      @md5sum = Digest::MD5.hexdigest(@body)
       @tag_pattern = make_tag_pattern(@body)
       if @raw_headers
         @raw_response = @raw_headers + @body
@@ -232,7 +231,9 @@ class Target
 
   def open_file
     # target is a file
-    @body = File.open(@target).read
+    @body = File.binread(@target)
+    # hash the raw body, without saved HTTP headers, before the UTF-8 conversion
+    @md5sum = Digest::MD5.hexdigest(@body[%r{^HTTP/1\.\d \d{3} .+?\r\n\r\n(.+)}m, 1] || @body)
 
     @body = @body.encode('UTF-16', 'UTF-8', invalid: :replace, replace: '').encode('UTF-8')
 
@@ -358,6 +359,8 @@ class Target
       @headers = {}
 
       @body = res.body
+      # hash the raw body before the UTF-8 conversion
+      @md5sum = Digest::MD5.hexdigest(@body) if @body
       
       @body = Helper::convert_to_utf8(@body)
       @raw_headers = Helper::convert_to_utf8(@raw_headers)
