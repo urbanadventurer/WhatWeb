@@ -67,14 +67,14 @@ def match_ghdb(ghdb, body, _meta, _status, base_uri)
   # does it contain intitle?
   if s =~ /intitle:/i
     # extract either the next word or the following words enclosed in "s, it can't possibly be both
-    intitle = (s.scan(/intitle:"([^"]*)"/i) + s.scan(/intitle:([^"]\w+)/i)).to_s
+    intitle = (s.scan(/intitle:"([^"]*)"/i) + s.scan(/intitle:([^"]\w+)/i)).flatten.first.to_s
     matches << ((body =~ /<title>[^<]*#{Regexp.escape(intitle)}[^<]*<\/title>/i).nil? ? false : true)
     # strip out the intitle: part
     s = s.gsub(/intitle:"([^"]*)"/i, '').gsub(/intitle:([^"]\w+)/i, '')
   end
 
   if s =~ /filetype:/i
-    filetype = (s.scan(/filetype:"([^"]*)"/i) + s.scan(/filetype:([^"]\w+)/i)).to_s
+    filetype = (s.scan(/filetype:"([^"]*)"/i) + s.scan(/filetype:([^"]\w+)/i)).flatten.first.to_s
     # lame method: check if the URL ends in the filetype
     unless base_uri.nil?
       unless base_uri.path.split('?')[0].nil?
