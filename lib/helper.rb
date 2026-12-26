@@ -79,7 +79,7 @@ module Helper
         next
       end
 
-      ret << line
+      ret << line unless line.empty?
 
       if word.size <= width
         line = "#{word} "
