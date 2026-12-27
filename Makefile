@@ -1,5 +1,4 @@
 NAME = whatweb
-PREFIX ?= /usr
 BINPATH = $(PREFIX)/bin
 LIBPATH = $(PREFIX)/share
 MANPATH = $(PREFIX)/share/man
@@ -14,6 +13,7 @@ INSTALLD =
 PREFIX ?= /usr/local
 else
 INSTALLD = -D
+PREFIX ?= /usr
 endif
 
 install:
@@ -34,7 +34,9 @@ install:
 	cp -p -r my-plugins $(DESTDIR)$(LIBPATH)/$(NAME)/
 	cp -p -r plugins-disabled plugins lib plugin-development addons $(DESTDIR)$(LIBPATH)/$(NAME)/
 	cp -p -r CHANGELOG.md INSTALL.md LICENSE README.md whatweb.xsl $(DESTDIR)$(DOCPATH)/$(NAME)/
-	bundle install
+	# Skip test/development gems (rdoc/psych) so a runtime install does not
+	# fail on missing libyaml headers. See upstream issue #388.
+	BUNDLE_WITHOUT=development:test bundle install
 
 clean:
 	# clean will remove your my-plugins folder. be warned
